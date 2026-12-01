@@ -72,8 +72,8 @@ test-package:
 test-system:
 	@bash tools/run-filtered-test.sh cargo test --test preservation_corpus -- --nocapture --test-threads=1
 
-PARC_RELEASE_REVISION := 0f52aeeeeec47a082c0d8a515130ee853aa1101d
-LINC_RELEASE_REVISION := c874d5b0332249524422d9d08c35b3d4edd7e3fa
+PARC_RELEASE_REVISION := 97a2dee3453219f928738a1e7f96aad830909e17
+LINC_RELEASE_REVISION := 1a925fa07ce32a6cffa6814ddedafebebf1f22dc
 
 test-pipeline:
 	@test "$$(uname -s)" = Linux || { echo "H5 pipeline certification requires Linux"; exit 1; }
