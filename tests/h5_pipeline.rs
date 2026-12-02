@@ -118,6 +118,8 @@ fn h5_production_pipeline_certifies_positive_and_owning_layer_negative_cases() {
     let mut executed = BTreeSet::new();
 
     let positive = certify_positive_pipeline(&harness);
+    certify_record_meeting_its_own_alias(&harness);
+    certify_over_aligned_record(&harness);
     executed.insert("positive-abi-roundtrip");
     certify_macro_policy(&positive.bundle);
     executed.insert("preserve-nonemitted-macros");
@@ -300,6 +302,79 @@ fn certify_positive_pipeline(harness: &Harness) -> PositiveCertification {
 
     compile_and_run_generated(harness, &bundle, root);
     PositiveCertification { evidence, bundle }
+}
+
+/// libuv's `uv_signal_t` inside `uv_loop_t`: a record held by value whose
+/// callback field takes a pointer to its own alias. That meets the alias
+/// again one record down, which is recursion through a record, not a typedef
+/// cycle, and generates.
+fn certify_record_meeting_its_own_alias(harness: &Harness) {
+    let root = declaration_id(&harness.source, "h5_loop_count", Kind::Function);
+    let complete = complete(&harness.source, [root]);
+    let evidence = certify(harness, &complete, &harness.full_inputs())
+        .expect("self-referencing record certification");
+    let selection = ItemSelection::try_new([root]).expect("self-referencing selection");
+    generate(
+        GenerationRequest::try_new(&complete, &evidence, &selection)
+            .expect("self-referencing generation request"),
+    )
+    .expect("a record whose callback field names its own alias generates");
+}
+
+/// libsodium's `crypto_generichash_state`, reached through a pointer and
+/// defined under `#pragma pack(1)` as its header does: `aligned(64)` raises the
+/// record's alignment past its bytes' and pads its size, which only
+/// `repr(align)` reproduces, while the packing narrows its neighbour to
+/// `repr(packed(1))`. The emitted size and alignment assertions must compile.
+fn certify_over_aligned_record(harness: &Harness) {
+    let root = declaration_id(&harness.source, "h5_hash_first", Kind::Function);
+    let state = declaration_id(&harness.source, "h5_hash", Kind::Record);
+    let packed = declaration_id(&harness.source, "h5_packed", Kind::Record);
+    let complete = complete(&harness.source, [root, state, packed]);
+    let evidence = certify(harness, &complete, &harness.full_inputs())
+        .expect("over-aligned record certification");
+    let selection = ItemSelection::try_new([root, state, packed]).expect("over-aligned selection");
+    let bundle = generate(
+        GenerationRequest::try_new(&complete, &evidence, &selection)
+            .expect("over-aligned generation request"),
+    )
+    .expect("an over-aligned record generates");
+    let record = |declaration| {
+        bundle
+            .projection()
+            .items()
+            .iter()
+            .find_map(|item| match item {
+                RustItem::Record(record) if record.declaration() == declaration => Some(record),
+                _ => None,
+            })
+            .expect("record projection")
+    };
+    assert_eq!(record(state).forced_alignment_bits(), Some(512));
+    assert_eq!(record(state).size_bits(), Some(1024));
+    assert_eq!(record(packed).packing_bits(), Some(8));
+    assert_eq!(record(packed).size_bits(), Some(40));
+    let generated = bundle
+        .files()
+        .get("src/lib.rs")
+        .and_then(|file| file.utf8_contents())
+        .expect("generated over-aligned source");
+    assert!(generated.contains("#[repr(C, align(64))]"));
+    assert!(generated.contains("#[repr(C, packed(1))]"));
+    let directory = harness.scratch.path().join("over-aligned-consumer");
+    fs::create_dir(&directory).expect("create over-aligned consumer directory");
+    let source = directory.join("bindings.rs");
+    fs::write(&source, generated).expect("write over-aligned bindings");
+    checked(
+        Command::new(&harness.rustc)
+            .arg("--crate-name=h5_aligned")
+            .arg("--crate-type=rlib")
+            .arg("--edition=2021")
+            .arg("-o")
+            .arg(directory.join("libh5_aligned.rlib"))
+            .arg(&source),
+        "build over-aligned no_std crate",
+    );
 }
 
 fn certify_macro_policy(bundle: &GenerationBundle) {
@@ -743,6 +818,7 @@ fn main() {{
             {choice_integer}: core::mem::ManuallyDrop::new(31),
         }},
         {callback_field}: Some(callback),
+        {handler_field}: Some(callback),
         {match_field}: 3,
         {crate_field}: 0x1234,
     }};
@@ -766,7 +842,7 @@ fn main() {{
     assert!(output.{opaque}.is_null());
     assert_eq!(output.{mode}, 7);
     assert_eq!(unsafe {{ *output.{choice_field}.{choice_integer} }}, 47);
-    assert_eq!(output.{match_field}, 20);
+    assert_eq!(output.{match_field}, 26);
     assert_eq!(output.{crate_field}, 0x479e);
 }}
 "#,
@@ -793,6 +869,7 @@ fn main() {{
         mode = field("mode"),
         choice_field = field("choice"),
         callback_field = field("callback"),
+        handler_field = field("handler"),
         match_field = field("match"),
         crate_field = field("crate"),
     );

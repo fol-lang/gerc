@@ -363,7 +363,10 @@ impl<'a> SourceVerifier<'a> {
         self.verify_type_metadata(owner, path, ty)?;
         match &ty.kind {
             CTypeKind::Void => {
-                if !matches!(position, TypePosition::Return | TypePosition::BehindPointer) {
+                if !matches!(
+                    position,
+                    TypePosition::Return | TypePosition::BehindPointer | TypePosition::AliasTarget
+                ) {
                     return self.unsupported_type(owner, path, "void appears in a value position");
                 }
             }
@@ -430,7 +433,9 @@ impl<'a> SourceVerifier<'a> {
             CTypeKind::Function(function) => {
                 if !matches!(
                     position,
-                    TypePosition::BehindPointer | TypePosition::Parameter
+                    TypePosition::BehindPointer
+                        | TypePosition::Parameter
+                        | TypePosition::AliasTarget
                 ) {
                     return self.unsupported_type(
                         owner,
@@ -515,7 +520,12 @@ impl<'a> SourceVerifier<'a> {
                             "opaque record is used by value",
                         );
                     }
-                    self.verify_record(*target, record, aliases, by_value_records)?;
+                    // A record starts a fresh alias context. A real typedef
+                    // cycle never passes through one, while libuv's
+                    // `uv_signal_t` -- a record whose callback field takes a
+                    // `uv_signal_t *` -- meets its own alias again one record
+                    // down. By-value recursion has its own guard.
+                    self.verify_record(*target, record, &mut Vec::new(), by_value_records)?;
                 }
             }
             CTypeKind::EnumRef(target) => {
@@ -698,6 +708,7 @@ pub(crate) fn verify_projection(projection: &ValidatedRustProjection) -> Generat
                         || record.size_bits().is_some()
                         || record.alignment_bits().is_some()
                         || record.packing_bits().is_some()
+                        || record.forced_alignment_bits().is_some()
                     {
                         return invariant("opaque record carries concrete layout state");
                     }
@@ -722,6 +733,11 @@ pub(crate) fn verify_projection(projection: &ValidatedRustProjection) -> Generat
                             || alignment_bits > packing
                     }) {
                         return invariant("concrete record carries an invalid packing cap");
+                    }
+                    if record.forced_alignment_bits().is_some_and(|forced| {
+                        forced != alignment_bits || record.packing_bits().is_some()
+                    }) {
+                        return invariant("concrete record carries an invalid alignment floor");
                     }
                     for (index, field) in record.fields().iter().enumerate() {
                         if field.offset_bits() % 8 != 0 || field.size_bits() % 8 != 0 {
@@ -783,7 +799,10 @@ fn verify_rust_type(
     }
     match ty.kind() {
         RustTypeKind::Void
-            if !matches!(position, TypePosition::Return | TypePosition::BehindPointer) =>
+            if !matches!(
+                position,
+                TypePosition::Return | TypePosition::BehindPointer | TypePosition::AliasTarget
+            ) =>
         {
             invariant("void remains in a post-lowering value position")
         }
@@ -900,6 +919,7 @@ mod tests {
                 size_bits: None,
                 alignment_bits: None,
                 packing_bits: None,
+                forced_alignment_bits: None,
                 source: metadata(opaque_id, "opaque"),
             }),
             RustItem::TypeAlias(RustTypeAlias {
@@ -982,6 +1002,7 @@ mod tests {
             size_bits: Some(32),
             alignment_bits: Some(32),
             packing_bits: None,
+            forced_alignment_bits: None,
             source: metadata(owner, "bad_flexible"),
         })]);
         assert!(verify_projection(&flexible_projection)
@@ -1000,12 +1021,37 @@ mod tests {
             size_bits: Some(32),
             alignment_bits: Some(32),
             packing_bits: None,
+            forced_alignment_bits: None,
             source: metadata(owner, "bad_union"),
         })]);
         assert!(verify_projection(&union_projection)
             .expect_err("nonzero union offset must fail")
             .to_string()
             .contains("union"));
+    }
+
+    #[test]
+    fn void_is_accepted_in_an_alias_target_but_refused_by_value() {
+        let void = RustType {
+            qualifiers: TypeQualifiers::NONE,
+            nullability: Nullability::Unspecified,
+            support: SupportStatus::Supported,
+            kind: RustTypeKind::Void,
+        };
+        verify_rust_type(
+            &void,
+            TypePosition::AliasTarget,
+            &BTreeMap::new(),
+            &mut Vec::new(),
+        )
+        .expect("typedef void handle projects as an opaque alias");
+        assert!(verify_rust_type(
+            &void,
+            TypePosition::ByValue,
+            &BTreeMap::new(),
+            &mut Vec::new(),
+        )
+        .is_err());
     }
 
     fn projection(items: Vec<RustItem>) -> ValidatedRustProjection {

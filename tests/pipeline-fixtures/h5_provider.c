@@ -32,6 +32,9 @@ h5_payload h5_roundtrip(h5_payload type) {
     if (type.callback != 0) {
         type.callback(&type.signed_int, dependency_delta);
     }
+    if (type.handler != 0) {
+        type.handler(&type.match, 5);
+    }
     type.match += 17;
     type.crate ^= 0x55aa;
     return type;
@@ -50,6 +53,12 @@ _BitInt(17) h5_bit_int(_BitInt(17) value) { return value + 1; }
 h5_bits h5_bitfields(h5_bits value) {
     value.low = (value.low + 1u) & 7u;
     return value;
+}
+
+int h5_loop_count(h5_loop loop) { return loop.watcher.count + loop.live; }
+
+int h5_hash_first(const h5_hash *state, const struct h5_packed *packed) {
+    return state->opaque[0] + packed->value;
 }
 
 int h5_variadic(int count, ...) { return count; }
