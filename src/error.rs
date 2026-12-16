@@ -3,7 +3,6 @@ use parc::contract::{
     CallingConvention, DeclarationId, MacroId, OperatingSystem, SourceFingerprint,
     TargetFingerprint,
 };
-use thiserror::Error;
 
 /// Stable classification for generation failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,76 +58,202 @@ impl GenerationErrorCode {
 
 /// A closed, typed refusal surface. GERC never substitutes an unknown Rust
 /// type or guesses missing ABI facts.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerationError {
-    #[error("{source} [{context}]")]
     Contextual {
         context: GenerationContext,
-        #[source]
         source: Box<GenerationError>,
     },
-    #[error("generation selection must contain at least one DeclarationId")]
     EmptySelection,
-    #[error("generation selection repeats declaration {declaration}")]
-    DuplicateSelection { declaration: DeclarationId },
-    #[error("generation selection does not match the complete PARC selection")]
+    DuplicateSelection {
+        declaration: DeclarationId,
+    },
     SelectionMismatch,
-    #[error("LINC evidence was produced for a different PARC source fingerprint")]
     SourceFingerprintMismatch,
-    #[error("LINC evidence was produced for a different target fingerprint")]
     TargetFingerprintMismatch,
-    #[error("LINC declaration evidence does not cover the selected transitive PARC closure")]
     EvidenceCoverageMismatch,
-    #[error("selected declaration {declaration} is absent from the complete PARC closure")]
-    MissingDeclaration { declaration: DeclarationId },
-    #[error("declaration {declaration} has no checked LINC declaration evidence")]
-    MissingDeclarationEvidence { declaration: DeclarationId },
-    #[error("declaration {declaration} has no checked LINC layout evidence")]
-    MissingLayoutEvidence { declaration: DeclarationId },
-    #[error(
-        "calling convention {convention:?} for declaration {declaration} is not supported on {operating_system:?}"
-    )]
+    MissingDeclaration {
+        declaration: DeclarationId,
+    },
+    MissingDeclarationEvidence {
+        declaration: DeclarationId,
+    },
+    MissingLayoutEvidence {
+        declaration: DeclarationId,
+    },
     UnsupportedCallingConvention {
         declaration: DeclarationId,
         convention: CallingConvention,
         operating_system: OperatingSystem,
     },
-    #[error("declaration {declaration} contains an unsupported type at {path}: {reason}")]
     UnsupportedType {
         declaration: DeclarationId,
         path: String,
         reason: &'static str,
     },
-    #[error("declaration {declaration} cannot be projected: {reason}")]
     UnsupportedDeclaration {
         declaration: DeclarationId,
         reason: &'static str,
     },
-    #[error("record {declaration} has an unsupported representation: {reason}")]
     UnsupportedRecordRepresentation {
         declaration: DeclarationId,
         reason: &'static str,
     },
-    #[error("measured layout for declaration {declaration} cannot be represented: {reason}")]
     LayoutMismatch {
         declaration: DeclarationId,
         reason: &'static str,
     },
-    #[error("enum {declaration} has an invalid measured representation: {reason}")]
     InvalidEnumRepresentation {
         declaration: DeclarationId,
         reason: &'static str,
     },
-    #[error("declaration {declaration} has no usable Rust identifier")]
-    InvalidIdentifier { declaration: DeclarationId },
-    #[error("ordered link plan has no certified target argument projection: {reason}")]
-    UnsupportedLinkProjection { reason: &'static str },
-    #[error("validated Rust projection invariant failed: {reason}")]
-    ProjectionInvariant { reason: &'static str },
-    #[error("generated file-set invariant failed: {reason}")]
-    GeneratedFileInvariant { reason: &'static str },
-    #[error("generated Rust file {path} failed the production parse postcondition: {message}")]
-    GeneratedSourceParse { path: &'static str, message: String },
+    InvalidIdentifier {
+        declaration: DeclarationId,
+    },
+    UnsupportedLinkProjection {
+        reason: &'static str,
+    },
+    ProjectionInvariant {
+        reason: &'static str,
+    },
+    GeneratedFileInvariant {
+        reason: &'static str,
+    },
+    GeneratedSourceParse {
+        path: &'static str,
+        message: String,
+    },
+}
+
+impl std::fmt::Display for GenerationError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Contextual { context, source } => write!(formatter, "{source} [{context}]"),
+            Self::EmptySelection => {
+                formatter.write_str("generation selection must contain at least one DeclarationId")
+            }
+            Self::DuplicateSelection { declaration } => {
+                write!(
+                    formatter,
+                    "generation selection repeats declaration {declaration}"
+                )
+            }
+            Self::SelectionMismatch => formatter
+                .write_str("generation selection does not match the complete PARC selection"),
+            Self::SourceFingerprintMismatch => formatter
+                .write_str("LINC evidence was produced for a different PARC source fingerprint"),
+            Self::TargetFingerprintMismatch => {
+                formatter.write_str("LINC evidence was produced for a different target fingerprint")
+            }
+            Self::EvidenceCoverageMismatch => formatter.write_str(
+                "LINC declaration evidence does not cover the selected transitive PARC closure",
+            ),
+            Self::MissingDeclaration { declaration } => {
+                write!(
+                    formatter,
+                    "selected declaration {declaration} is absent from the complete PARC closure"
+                )
+            }
+            Self::MissingDeclarationEvidence { declaration } => {
+                write!(
+                    formatter,
+                    "declaration {declaration} has no checked LINC declaration evidence"
+                )
+            }
+            Self::MissingLayoutEvidence { declaration } => {
+                write!(
+                    formatter,
+                    "declaration {declaration} has no checked LINC layout evidence"
+                )
+            }
+            Self::UnsupportedCallingConvention {
+                declaration,
+                convention,
+                operating_system,
+            } => {
+                write!(formatter, "calling convention {convention:?} for declaration {declaration} is not supported on {operating_system:?}")
+            }
+            Self::UnsupportedType {
+                declaration,
+                path,
+                reason,
+            } => {
+                write!(
+                    formatter,
+                    "declaration {declaration} contains an unsupported type at {path}: {reason}"
+                )
+            }
+            Self::UnsupportedDeclaration {
+                declaration,
+                reason,
+            } => {
+                write!(
+                    formatter,
+                    "declaration {declaration} cannot be projected: {reason}"
+                )
+            }
+            Self::UnsupportedRecordRepresentation {
+                declaration,
+                reason,
+            } => {
+                write!(
+                    formatter,
+                    "record {declaration} has an unsupported representation: {reason}"
+                )
+            }
+            Self::LayoutMismatch {
+                declaration,
+                reason,
+            } => {
+                write!(
+                    formatter,
+                    "measured layout for declaration {declaration} cannot be represented: {reason}"
+                )
+            }
+            Self::InvalidEnumRepresentation {
+                declaration,
+                reason,
+            } => {
+                write!(
+                    formatter,
+                    "enum {declaration} has an invalid measured representation: {reason}"
+                )
+            }
+            Self::InvalidIdentifier { declaration } => {
+                write!(
+                    formatter,
+                    "declaration {declaration} has no usable Rust identifier"
+                )
+            }
+            Self::UnsupportedLinkProjection { reason } => {
+                write!(
+                    formatter,
+                    "ordered link plan has no certified target argument projection: {reason}"
+                )
+            }
+            Self::ProjectionInvariant { reason } => {
+                write!(
+                    formatter,
+                    "validated Rust projection invariant failed: {reason}"
+                )
+            }
+            Self::GeneratedFileInvariant { reason } => {
+                write!(formatter, "generated file-set invariant failed: {reason}")
+            }
+            Self::GeneratedSourceParse { path, message } => {
+                write!(formatter, "generated Rust file {path} failed the production parse postcondition: {message}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GenerationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Contextual { source, .. } => Some(source),
+            _ => None,
+        }
+    }
 }
 
 impl GenerationError {

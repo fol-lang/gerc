@@ -700,7 +700,6 @@ fn compile_and_run_generated(harness: &Harness, bundle: &GenerationBundle, root:
     assert!(generated.contains("#![no_std]"));
     assert!(generated.contains("r#type"));
     assert!(generated.contains("r#match"));
-    syn::parse_file(generated).expect("generated source parses in the production parser");
 
     let directory = harness.scratch.path().join("generated-consumer");
     fs::create_dir(&directory).expect("create generated consumer directory");

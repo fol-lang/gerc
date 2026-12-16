@@ -17,6 +17,7 @@ mod generate;
 mod link;
 mod projection;
 mod request;
+mod rust_syntax;
 mod verify;
 
 pub use bundle::{GenerationBundle, GenerationFingerprint, GenerationManifest};

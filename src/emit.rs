@@ -43,12 +43,10 @@ pub(crate) fn render_projection(projection: &ValidatedRustProjection) -> String 
 /// is deliberately host-only and has no effect on the generated `no_std`
 /// dependency graph.
 pub(crate) fn parse_rust_file(path: &'static str, source: &str) -> GenerationResult<()> {
-    syn::parse_file(source)
-        .map(|_| ())
-        .map_err(|error| GenerationError::GeneratedSourceParse {
-            path,
-            message: error.to_string(),
-        })
+    crate::rust_syntax::parse_file(source).map_err(|error| GenerationError::GeneratedSourceParse {
+        path,
+        message: error.to_string(),
+    })
 }
 
 fn render_macro(output: &mut String, source_macro: &RustMacro) {
