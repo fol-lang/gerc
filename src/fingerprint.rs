@@ -1,6 +1,7 @@
 use std::{ffi::OsStr, path::Path};
 
 use linc::contract::SymbolDecoration;
+use parc::blake3;
 use parc::contract::{
     AttributeDisposition, DeclarationIdentity, EntityNamespace, EntityScope, ExactInteger, Linkage,
     MacroCategory, MacroForm, MacroValue, Nullability, ObjectFormat, RecordCompleteness,
